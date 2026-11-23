@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="伝えたい言葉を、AIに伝わるプロンプトに。穴埋めで組み立てるツール">
+<title>Brief</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400;1,500&family=Shippori+Mincho+B1:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap">
+<style>
+/* Layout: 中央に大きな明朝の題字 → 細い罫線で区切った2段組。カードは使わず、余白と罫線で格を出す */
+:root{
+  --bg:#F7F5F0; --surface:#F7F5F0; --fg:#141210; --muted:#6B655C; --line:#D8D2C6;
+  --accent:#8A6A2C; --accent-ink:#F7F5F0; --accent-soft:#EFE8DA; --code-bg:#FBFAF6;
+  --field:#FFFFFF; --field-line:#B9B09F; --brand:#735A28;
+  --font-display:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;
+  --font-latin:"Cormorant Garamond","Times New Roman",serif;
+  --font-body:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0F0E0C; --surface:#0F0E0C; --fg:#ECE7DE; --muted:#A1998C; --line:#332F29;
+    --accent:#C9A962; --accent-ink:#0F0E0C; --accent-soft:#211D15; --code-bg:#14120F;
+    --field:#1F1C17; --field-line:#4D463C; --brand:#AE8E4E;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0F0E0C; --surface:#0F0E0C; --fg:#ECE7DE; --muted:#A1998C; --line:#332F29;
+  --accent:#C9A962; --accent-ink:#0F0E0C; --accent-soft:#211D15; --code-bg:#14120F;
+  --field:#1F1C17; --field-line:#4D463C; --brand:#AE8E4E;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.85;
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding-block:56px 88px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:40px}
+.eyebrow{display:block;font-family:var(--font-latin);font-style:italic;font-weight:500;font-size:1.08rem;
+  letter-spacing:.08em;color:var(--accent);line-height:1.4}
+header{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;
+  padding-bottom:36px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-family:var(--font-display);font-weight:700;font-size:clamp(2rem,5.4vw,3.5rem);
+  letter-spacing:.14em;line-height:1.3;text-wrap:balance}
+header p{margin:0;color:var(--muted);max-width:min(36em,100%);font-family:var(--font-display);font-size:1rem;
+  letter-spacing:.08em;line-height:2.1}
+header h1.brand{font-family:var(--font-latin);font-weight:500;font-size:clamp(3.4rem,9vw,5.8rem);letter-spacing:.04em;line-height:1;color:var(--brand)}
+header .eyebrow{color:var(--fg)}
+header .subtitle{font-family:var(--font-display);font-weight:500;font-size:1.05rem;letter-spacing:.32em;color:var(--fg);margin:-2px 0 6px}
+.tpls{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 30px;margin:0;padding:0;list-style:none}
+.tpl{font-family:var(--font-display);font-size:1rem;font-weight:500;letter-spacing:.08em;background:none;border:0;
+  border-bottom:1px solid transparent;border-radius:0;padding:6px 0;color:var(--muted);cursor:pointer;
+  transition:color .2s,border-color .2s}
+.tpl:hover{color:var(--fg)}
+.tpl[aria-pressed="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.tpl-desc{margin:-22px 0 0;text-align:center;color:var(--accent);font-family:var(--font-display);font-size:.9rem;letter-spacing:.12em;
+  display:flex;align-items:center;justify-content:center;gap:14px}
+.tpl-desc::before,.tpl-desc::after{content:"";flex:none;width:28px;height:1px;background:var(--accent);opacity:.7}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;align-items:start;
+  border-top:1px solid var(--line)}
+.panel{background:transparent;border:0;border-radius:0;padding:36px 40px;display:flex;flex-direction:column;
+  gap:22px;min-width:0}
+.grid > .panel + .panel{border-left:1px solid var(--line)}
+.panel h2{margin:0;font-family:var(--font-display);font-weight:700;font-size:1.4rem;letter-spacing:.1em;line-height:1.4}
+.head-block{display:flex;flex-direction:column;gap:2px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label,.legend{font-family:var(--font-display);font-weight:500;font-size:.96rem;letter-spacing:.06em}
+.hint{color:var(--muted);font-size:.82rem;margin:0}
+input[type=text],select{width:100%;font:inherit;color:var(--fg);background:var(--field);
+  border:1px solid var(--field-line);border-radius:14px;padding:9px 16px}
+textarea{width:100%;font:inherit;color:var(--fg);background:var(--field);border:1px solid var(--field-line);
+  border-radius:20px;padding:12px 18px;min-height:90px;resize:vertical}
+textarea.tall{min-height:170px}
+input[type=text]:focus,select:focus{outline:1px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+textarea:focus{outline:1px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+:focus-visible{outline:1px solid var(--accent);outline-offset:3px}
+.divider{border:0;border-top:1px solid var(--line);margin:6px 0}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.checks{display:flex;flex-direction:column;gap:6px}
+.checks label{display:flex;gap:10px;align-items:flex-start;font-family:var(--font-display);font-size:.98rem;letter-spacing:.04em;cursor:pointer}
+.checks input{margin-top:7px;accent-color:var(--accent)}
+.preview-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.count{font-family:var(--font-latin);font-style:italic;font-size:1rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#out{margin:0;font-family:var(--font-display);font-size:.98rem;line-height:2;background:var(--field);
+  border:1px solid var(--field-line);border-radius:30px;padding:24px 30px;white-space:pre-wrap;word-break:break-word;
+  min-height:340px;max-height:62vh;overflow:auto;width:100%;resize:vertical;color:var(--fg)}
+.edit-note{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:.85rem;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font-family:var(--font-body);font-weight:500;font-size:.85rem;letter-spacing:.16em;border:1px solid var(--fg);
+  background:transparent;color:var(--fg);border-radius:0;padding:10px 22px;cursor:pointer;
+  transition:background .2s,color .2s,border-color .2s}
+.btn:hover{background:var(--fg);color:var(--bg)}
+.btn.primary{background:var(--fg);color:var(--bg)}
+.btn.primary:hover{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.btn:disabled{opacity:.5;cursor:wait}
+#status,#fbStatus{color:var(--accent);font-size:.86rem;min-height:1.4em}
+.tips{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0;font-family:var(--font-display);font-size:.93rem;letter-spacing:.04em}
+.tips strong{font-family:var(--font-display);font-weight:700;letter-spacing:.08em}
+.tips ul{margin:6px 0 0;padding-left:1.2em}
+.lookup{display:flex;flex-direction:column;gap:10px}
+.lookup-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px}
+.lookup-row select{width:auto}
+.lk-answer{border-left:2px solid var(--accent);padding:4px 0 4px 16px;white-space:pre-wrap;word-break:break-word;
+  font-family:var(--font-display);font-size:.95rem}
+#feedback{max-width:720px;width:100%;margin:0 auto;padding:40px 0 0;border-top:1px solid var(--line)}
+.fb-list{margin:0;padding-left:1.4em;display:flex;flex-direction:column;gap:6px;font-family:var(--font-display);font-size:.98rem;letter-spacing:.04em}
+@media (min-width:861px){ .preview{position:sticky;top:calc(env(safe-area-inset-top,0px) + 16px)} }
+@media (max-width:860px){
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .grid > .panel + .panel{border-left:0;border-top:1px solid var(--line)}
+  .panel{padding:30px 0}
+}
+@media (prefers-reduced-motion: reduce){ *{transition:none!important} }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Prompt Atelier</span>
+    <h1 class="brand">Brief</h1>
+    <p>用途を選んで空欄を埋めると、AIに伝わりやすい形のプロンプトが右側にできあがります。Claude・ChatGPT・Grokなど、どのAIにも貼って使えます。</p>
+  </header>
+
+  <ul class="tpls" id="tpls" aria-label="テンプレート"></ul>
+  <p class="tpl-desc" id="tplDesc"></p>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="formTitle">
+      <div class="lookup">
+        <span class="eyebrow">Lexicon</span>
+        <label class="legend" for="lk-q">言葉を探す</label>
+        <div class="lookup-row">
+          <input type="text" id="lk-q" placeholder="例:会議でみんなの意見をまとめる役の人">
+          <select id="lk-engine" aria-label="検索先"><option value="google">Google</option><option value="dict">辞書</option><option value="thesaurus">類語辞典</option></select>
+        </div>
+        <div class="actions">
+          <a class="btn" id="lk-search" href="https://www.google.com/" target="_blank" rel="noopener">検索</a>
+        </div>
+      </div>
+      <hr class="divider">
+      <div class="head-block"><span class="eyebrow">Compose</span><h2 id="formTitle">空欄を埋める</h2></div>
+      <div id="fields" style="display:flex;flex-direction:column;gap:14px"></div>
+      <div id="common" style="display:flex;flex-direction:column;gap:16px">
+      <hr class="divider">
+      <div class="legend">返事のしかた</div>
+      <div class="opts">
+        <div class="field"><label for="o-length">長さ</label>
+          <select id="o-length"><option>おまかせ</option><option>短め(重要な点を5行以内)</option><option>ふつう</option><option>詳しく</option></select></div>
+        <div class="field"><label for="o-format">形式</label>
+          <select id="o-format"><option>おまかせ</option><option>箇条書き</option><option>文章</option><option>表</option></select></div>
+        <div class="field"><label for="o-tone">返事の口調</label>
+          <select id="o-tone"><option>おまかせ</option><option>システムプロンプトに準拠</option><option>フランク</option><option>丁寧語</option></select></div>
+      </div>
+      <div class="checks" id="checks"></div>
+      </div>
+      <p class="hint" id="commonNote" hidden>このテンプレートでは、返事のしかたを「守ってほしいルール」に書いてね。</p>
+    </section>
+
+    <section class="panel preview" aria-labelledby="outTitle">
+      <div class="preview-head"><div class="head-block"><span class="eyebrow">Result</span><h2 id="outTitle">完成したプロンプト</h2></div><span class="count" id="count"></span></div>
+      <label class="hint" for="out">ここを直接書き直すこともできます</label>
+      <textarea id="out" spellcheck="false"></textarea>
+      <div class="edit-note" id="editNote" hidden><span>手で編集中のため、左の入力は反映されません</span><button class="btn" id="resyncBtn" type="button">入力欄の内容に戻す</button></div>
+      <div class="actions">
+        <button class="btn primary" id="copyBtn" type="button">コピー</button>
+        <button class="btn" id="exampleBtn" type="button">例を入れる</button>
+        <button class="btn" id="clearBtn" type="button">空にする</button>
+        <span id="status" aria-live="polite"></span>
+      </div>
+      <div class="tips">
+        <strong>伝わるプロンプトの4つの材料</strong>
+        <ul>
+          <li>目的:何のために知りたい・作りたいのか</li>
+          <li>背景:自分の状況、知識レベル、使っている環境</li>
+          <li>条件:守ってほしいこと、避けてほしいこと</li>
+          <li>出力の形:長さ、形式、口調</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel" id="feedback" aria-labelledby="fbTitle">
+    <div class="head-block"><span class="eyebrow">Feedback</span><h2 id="fbTitle">使ってみた感想を教えてください</h2></div>
+    <p class="hint">気づいたことを、ひとことでも大丈夫です。</p>
+    <ol class="fb-list" id="fbList">
+      <li>最初に開いたとき、何をすればいいかすぐわかった？</li>
+      <li>よく使いそうなテンプレートと、使わなそうなテンプレートは？</li>
+      <li>わかりにくい入力欄や言葉はあった？</li>
+      <li>実際にAIに貼ってみて、返事は良くなった？</li>
+      <li>追加してほしいテンプレートや機能は？</li>
+    </ol>
+    <div class="actions">
+      <a class="btn primary" id="issueLink" href="#" target="_blank" rel="noopener" hidden>GitHubで感想・要望を送る</a>
+      <button class="btn" id="fbCopyBtn" type="button">質問をコピー</button>
+      <span id="fbStatus" aria-live="polite"></span>
+    </div>
+  </section>
+</div>
+
+<script>
+const lines = t => (t || "").split("\n").map(s => s.trim()).filter(Boolean);
+const or = (v, ph) => (v && v.trim()) ? v.trim() : ph;
+
+const TEMPLATES = [
+  { id:"search", name:"調べてほしい", desc:"最新の情報や事実を、出典つきで集めてもらう",
+    fields:[
+      {id:"topic", label:"調べたいこと", type:"text", ex:"VRAM 12GBのPCで快適に動くローカルLLM"},
+      {id:"purpose", label:"何に使う？(具体的な内容)", type:"text", hint:"目的がわかると、答えの的がしぼれる", ex:"日本語のチャットと画像の質問に使うモデルを選びたい"},
+      {id:"period", label:"情報の新しさ", type:"select", options:["指定しない","1か月以内","3か月以内","半年以内","1年以内"], ex:"半年以内"},
+      {id:"focus", label:"特に知りたい点(1行に1つ)", type:"textarea", ex:"必要なVRAMの目安\n日本語の得意・不得意\nLM Studioで動くか"}
+    ],
+    build:v => ({
+      lead:`${or(v.topic,"(調べたいこと)")}について調べて、まとめてください。`,
+      sections:[
+        ["背景", v.purpose ? [`目的:${v.purpose.trim()}`] : []],
+        ["特に知りたい点", lines(v.focus)],
+        ["条件", [
+          v.period && v.period!=="指定しない" ? `${v.period}の情報を優先し、それより古い情報は「古い情報」と明記する` : null,
+          "公式サイトや一次情報を優先する",
+          "各情報に出典(サイト名・URL・日付)を付ける",
+          "確認できないことは推測で埋めず「不明」と書く"]]
+      ]})
+  },
+  { id:"explain", name:"仕組みを知りたい", desc:"技術や用語を、自分のレベルに合わせて説明してもらう",
+    fields:[
+      {id:"topic", label:"知りたいこと", type:"text", ex:"LLMの量子化(4bitや8bit)"},
+      {id:"level", label:"いまの知識レベル", type:"select", options:["初心者","少し知っている","かなり詳しい"], ex:"少し知っている"},
+      {id:"known", label:"すでに知っていること", type:"textarea", hint:"書いておくと、わかっている部分の説明を省いてくれる", ex:"VRAMが足りないとモデルが動かないことは知っている"},
+      {id:"analogy", label:"たとえに使ってほしい分野", type:"text", ex:"カメラ(画質とファイルサイズの関係)"}
+    ],
+    build:v => ({
+      lead:`${or(v.topic,"(知りたいこと)")}の仕組みを説明してください。`,
+      sections:[
+        ["背景", [v.level ? `私の知識レベル:${v.level}` : null, ...lines(v.known).map(s=>`すでに知っていること:${s}`)]],
+        ["条件", [
+          "何のための技術か(どんな問題を解決するか)から説明する",
+          "専門用語は最初に出たときに短く説明する",
+          v.analogy ? `${v.analogy.trim()}にたとえて説明する` : null,
+          "最後に、実際に使われている例を1つ挙げる"]]
+      ]})
+  },
+  { id:"write", name:"文章を書いてほしい", desc:"メールやメッセージ、投稿文などを下書きしてもらう",
+    fields:[
+      {id:"kind", label:"書きたいもの", type:"text", ex:"先生へのお礼のメール"},
+      {id:"reader", label:"読む相手", type:"text", ex:"高校の担任の先生"},
+      {id:"content", label:"入れたい内容(1行に1つ)", type:"textarea", ex:"面接の練習に付き合ってもらったお礼\n本番は落ち着いて話せたこと\n結果が出たら報告すること"},
+      {id:"style", label:"文章の文体", type:"select", options:["おまかせ","丁寧(敬語)","ややカジュアル","フランク"], ex:"丁寧(敬語)"}
+    ],
+    build:v => ({
+      lead:`${or(v.kind,"(書きたいもの)")}を書いてください。`,
+      sections:[
+        ["背景", v.reader ? [`読む相手:${v.reader.trim()}`] : []],
+        ["入れてほしい内容", lines(v.content)],
+        ["条件", [
+          v.style && v.style!=="おまかせ" ? `文体は「${v.style}」にする` : null,
+          "相手に失礼にならない、自然な日本語にする",
+          "そのまま使える完成形で書く(メールなら件名も付ける)"]]
+      ]})
+  },
+  { id:"code", name:"コード・コマンド解決", desc:"作業の自動化やエラーの解決に使うコード・コマンドを書いてもらう",
+    fields:[
+      {id:"goal", label:"やりたいこと", type:"text", ex:"フォルダ内の写真を撮影日ごとのフォルダに振り分けたい"},
+      {id:"env", label:"環境", type:"text", hint:"OS、言語、ソフトとバージョンなど", ex:"Windows 11 / PowerShell 7"},
+      {id:"current", label:"今の状況・出ているエラー", type:"textarea", ex:"今は手作業で移動していて時間がかかる"},
+      {id:"rules", label:"守ってほしいこと(1行に1つ)", type:"textarea", ex:"元のファイルは消さずにコピーする\n管理者権限なしで動くようにする"}
+    ],
+    build:v => ({
+      lead:`${or(v.goal,"(やりたいこと)")}。そのためのコード(コマンド)を書いてください。`,
+      sections:[
+        ["背景", [v.env ? `環境:${v.env.trim()}` : null, ...lines(v.current).map(s=>`今の状況:${s}`)]],
+        ["条件", [
+          ...lines(v.rules),
+          "そのままコピーして実行できる形で書く",
+          "実行前に気をつけることを書く",
+          "正しく動いたか確かめる方法も書く"]]
+      ]})
+  },
+  { id:"app", name:"アプリ・サイト制作", desc:"作りたいアプリやWebサイトを、設計から一緒に作ってもらう",
+    fields:[
+      {id:"what", label:"作りたいもの(具体的な内容)", type:"text", ex:"撮った写真の撮影データ(F値やシャッター速度)を一覧で見られるWebアプリ"},
+      {id:"users", label:"誰が使う？", type:"text", ex:"自分(写真の勉強用)"},
+      {id:"platform", label:"動かす場所", type:"select", options:["おまかせ","Webブラウザ","Webサイト(紹介ページなど)","ブラウザ拡張機能","Windows","macOS","Linux","iOS","Android","iPadOS","watchOS","Wear OS"], ex:"Webブラウザ"},
+      {id:"features", label:"欲しい機能(大事な順に1行ずつ)", type:"textarea", ex:"写真をドラッグして読み込む\n撮影データを表で表示する\nレンズごとに絞り込む"},
+      {id:"look", label:"見た目のイメージ", type:"text", ex:"白を基調にしたシンプルなデザイン"},
+      {id:"skill", label:"プログラミング経験", type:"select", options:["初めて","少しある","ある程度書ける","結構ある"], ex:"少しある"},
+      {id:"steps", label:"進め方", type:"select", options:["設計を提案してもらってから作る","1機能ずつ段階的に作る","いきなり完成形を作る"], ex:"設計を提案してもらってから作る"}
+    ],
+    build:v => ({
+      lead:`${or(v.what,"(作りたいもの)")}を作りたいです。手伝ってください。`,
+      sections:[
+        ["背景", [
+          v.users ? `使う人:${v.users.trim()}` : null,
+          v.platform && v.platform!=="おまかせ" ? `動かす場所:${v.platform}` : null,
+          v.skill ? `私のプログラミング経験:${v.skill}` : null]],
+        ["欲しい機能(大事な順)", lines(v.features)],
+        ["条件", [
+          v.look ? `見た目:${v.look.trim()}` : null,
+          v.steps==="1機能ずつ段階的に作る" ? "最小限で動く形から作り、1機能ずつ追加していく"
+            : v.steps==="いきなり完成形を作る" ? "動く完成形のコードを一度に書く"
+            : "まず機能・画面の構成・使う技術を提案し、確認してから作り始める",
+          "使う技術を選んだ理由を短く書く",
+          "動かし方(実行の手順)も書く",
+          v.skill==="初めて" ? "プログラミング初心者にもわかるように説明する" : null]]
+      ]})
+  },
+  { id:"compare", name:"比較して選びたい", desc:"候補を同じ基準で比べて、選ぶ手助けをしてもらう",
+    fields:[
+      {id:"what", label:"選びたいもの", type:"text", ex:"動画編集用のモニター"},
+      {id:"use", label:"使い方", type:"text", ex:"動画編集とゲーム"},
+      {id:"options", label:"候補(わかれば、1行に1つ)", type:"textarea", hint:"空欄なら候補から探してもらう", ex:""},
+      {id:"criteria", label:"重視すること(大事な順に1行ずつ)", type:"textarea", ex:"色の正確さ(DCI-P3の広さ)\nリフレッシュレート144Hz以上\n予算8万円以内"}
+    ],
+    build:v => ({
+      lead:`${or(v.what,"(選びたいもの)")}を選ぶのを手伝ってください。`,
+      sections:[
+        ["背景", v.use ? [`使い方:${v.use.trim()}`] : []],
+        ["候補", lines(v.options).length ? lines(v.options) : ["決まっていないので、条件に合うものを3つほど挙げてほしい"]],
+        ["重視すること(大事な順)", lines(v.criteria)],
+        ["条件", [
+          "候補を同じ項目で比べる",
+          "最後におすすめを1つ選び、理由と弱点を書く",
+          "価格や仕様は最新の情報を確認し、確認できないものはそう書く"]]
+      ]})
+  },
+  { id:"summary", name:"要約してほしい", desc:"長い文章から、自分に必要な点を抜き出してもらう",
+    fields:[
+      {id:"text", label:"要約する文章", type:"textarea", tall:true, ex:"文化祭の準備について連絡します。各クラスは今週金曜日までに、展示の計画書を生徒会に提出してください。提出が遅れたクラスは、教室の割り当てが後回しになります。また、電気機器を使うクラスは、別紙の使用申請書も一緒に出してください。準備期間中の下校時刻は18時30分です。"},
+      {id:"purpose", label:"何のために読む？", type:"text", ex:"自分のクラスがやるべきことを把握したい"}
+    ],
+    build:v => ({
+      lead:"次の文章を要約してください。",
+      sections:[
+        ["条件", [
+          v.purpose ? `「${v.purpose.trim()}」という目的に合わせて、大事な点を優先する` : null,
+          "元の文章にないことは付け足さない",
+          "期限や数字は省略せずに残す"]],
+        ["文章", v.text && v.text.trim() ? [v.text.trim()] : ["(ここに文章を貼る)"], true]
+      ]})
+  },
+  { id:"idea", name:"アイデアがほしい", desc:"企画やネタの候補を、方向性を変えていくつも出してもらう",
+    fields:[
+      {id:"theme", label:"テーマ", type:"text", ex:"鉄道をテーマにした1分のショート映像"},
+      {id:"count", label:"いくつ欲しい？", type:"select", options:["3","5","10"], ex:"5"},
+      {id:"mood", label:"目指す雰囲気", type:"text", ex:"静かでシネマティック"},
+      {id:"limits", label:"条件・制約(1行に1つ)", type:"textarea", ex:"スマホと小型ジンバルだけで撮れる\n一人で撮影できる"}
+    ],
+    build:v => ({
+      lead:`${or(v.theme,"(テーマ)")}のアイデアを${v.count || "5"}個出してください。`,
+      sections:[
+        ["条件", [
+          v.mood ? `雰囲気:${v.mood.trim()}` : null,
+          ...lines(v.limits),
+          "似たアイデアばかりにならないよう、方向性を散らす",
+          "それぞれに、魅力と実現するときの難しさを一言ずつ書く"]]
+      ]})
+  },
+  { id:"system", name:"システムプロンプト", standalone:true, desc:"Claudeの個人設定やGrokのカスタム指示などに貼る、AIの基本設定を作る",
+    fields:[
+      {id:"role", label:"AIにしてほしい役割", type:"text", ex:"調べものと学習を手伝うアシスタント"},
+      {id:"about", label:"自分について(1行に1つ)", type:"textarea", hint:"立場、得意な分野、苦手な分野など", ex:"高校生\n得意な科目は英語、苦手な科目は数学\nパソコンは初心者"},
+      {id:"uses", label:"主な使い道(1行に1つ)", type:"textarea", ex:"調べもの\n勉強でわからないところの質問\nレポートや作文の手直し"},
+      {id:"tone", label:"口調", type:"select", options:["フランク","丁寧語","おまかせ"], ex:"フランク"},
+      {id:"rules", label:"守ってほしいルール(大事な順に1行ずつ)", type:"textarea", tall:true, ex:"最初に結論を書き、そのあとに理由を書く\n重要な点は5行以内にまとめる\n専門用語は最初に出たときに短く説明する\nわからないことは推測せず、わからないと言う\n問題点や別の選択肢があれば指摘する"},
+      {id:"avoid", label:"やめてほしいこと(1行に1つ)", type:"textarea", ex:"大げさなほめ言葉\n毎回の返事の最後に質問を付けること"}
+    ],
+    build:v => ({
+      lead:`あなたは私専用の${or(v.role,"アシスタント")}です。以下の設定に従って、すべての会話で応答してください。`,
+      sections:[
+        ["ユーザーについて", lines(v.about)],
+        ["主な使い道", lines(v.uses)],
+        ["口調", [v.tone==="フランク" ? "日本語で答える。語尾は敬語ではなく、フランクな口調にする"
+          : v.tone==="丁寧語" ? "日本語で答える。丁寧語で話す" : "日本語で答える"]],
+        ["回答のルール", lines(v.rules)],
+        ["やめてほしいこと", lines(v.avoid)]
+      ]})
+  },
+  { id:"free", name:"自由に組み立て", desc:"テンプレートに当てはまらない依頼を、4つの材料で組み立てる",
+    fields:[
+      {id:"task", label:"お願いしたいこと", type:"textarea", ex:"来週の模試に向けた、1週間の勉強計画を立ててほしい"},
+      {id:"bg", label:"背景・前提(1行に1つ)", type:"textarea", ex:"平日は放課後に2時間使える\n英語の長文読解が苦手"},
+      {id:"rules", label:"条件(1行に1つ)", type:"textarea", ex:"1日ごとにやることを書く\n休む日を1日入れる"}
+    ],
+    build:v => ({
+      lead: or(v.task,"(お願いしたいこと)"),
+      sections:[["背景", lines(v.bg)], ["条件", lines(v.rules)]]
+    })
+  }
+];
+
+const HABITS = [
+  {id:"h1", label:"最初に結論を書いてもらう", text:"最初に結論を書き、そのあとに理由を書く", on:true},
+  {id:"h2", label:"専門用語に短い説明を付けてもらう", text:"専門用語には短い説明を付ける", on:false},
+  {id:"h3", label:"わからないことは「わからない」と言ってもらう", text:"わからないことは推測で埋めず、わからないと書く", on:true},
+  {id:"h4", label:"問題点や別の案を指摘してもらう", text:"問題点や別の選択肢があれば指摘する", on:true},
+  {id:"h5", label:"情報が足りなければ先に質問してもらう", text:"情報が足りないときは、答える前に質問を1つだけする", on:false}
+];
+
+const KEY = "brief-v1";
+let state = { tpl:"search", values:{}, opts:{length:"おまかせ", format:"おまかせ", tone:"おまかせ"}, habits:{} };
+try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.values) state = Object.assign(state, s); } catch(e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e) {} };
+
+const $ = id => document.getElementById(id);
+const tplById = id => TEMPLATES.find(t => t.id === id) || TEMPLATES[0];
+
+function exampleValues(t){ const o = {}; t.fields.forEach(f => o[f.id] = f.ex); return o; }
+function valuesFor(t){ if (!state.values[t.id]) state.values[t.id] = exampleValues(t); return state.values[t.id]; }
+
+function renderTabs(){
+  $("tpls").innerHTML = "";
+  TEMPLATES.forEach(t => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tpl"; b.textContent = t.name;
+    b.setAttribute("aria-pressed", String(t.id === state.tpl));
+    b.addEventListener("click", () => { manual = false; state.tpl = t.id; save(); renderTabs(); renderFields(); update(); });
+    li.appendChild(b); $("tpls").appendChild(li);
+  });
+  $("tplDesc").textContent = tplById(state.tpl).desc;
+}
+
+function renderFields(){
+  const t = tplById(state.tpl), v = valuesFor(t), box = $("fields");
+  $("common").hidden = !!t.standalone;
+  $("commonNote").hidden = !t.standalone;
+  box.innerHTML = "";
+  t.fields.forEach(f => {
+    const wrap = document.createElement("div"); wrap.className = "field";
+    const id = `f-${t.id}-${f.id}`;
+    const lab = document.createElement("label"); lab.htmlFor = id; lab.textContent = f.label; wrap.appendChild(lab);
+    let el;
+    if (f.type === "select"){
+      el = document.createElement("select");
+      f.options.forEach(o => { const op = document.createElement("option"); op.textContent = o; el.appendChild(op); });
+    } else if (f.type === "textarea"){
+      el = document.createElement("textarea"); if (f.tall) el.className = "tall";
+    } else { el = document.createElement("input"); el.type = "text"; }
+    el.id = id; el.value = v[f.id] ?? "";
+    if (f.type === "select" && !el.value) el.selectedIndex = 0;
+    el.addEventListener("input", () => { v[f.id] = el.value; save(); update(); });
+    wrap.appendChild(el);
+    if (f.hint){ const h = document.createElement("p"); h.className = "hint"; h.textContent = f.hint; wrap.appendChild(h); }
+    box.appendChild(wrap);
+  });
+}
+
+function renderOpts(){
+  ["length","format","tone"].forEach(k => {
+    const el = $("o-" + k); el.value = state.opts[k] || "おまかせ";
+    el.addEventListener("change", () => { state.opts[k] = el.value; save(); update(); });
+  });
+  const box = $("checks"); box.innerHTML = "";
+  HABITS.forEach(h => {
+    if (state.habits[h.id] === undefined) state.habits[h.id] = h.on;
+    const lab = document.createElement("label");
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "c-" + h.id; cb.checked = state.habits[h.id];
+    cb.addEventListener("change", () => { state.habits[h.id] = cb.checked; save(); update(); });
+    lab.appendChild(cb); lab.appendChild(document.createTextNode(h.label)); box.appendChild(lab);
+  });
+}
+
+function build(){
+  const t = tplById(state.tpl), v = valuesFor(t), r = t.build(v);
+  const out = [r.lead];
+  r.sections.forEach(([title, items, raw]) => {
+    const list = items.filter(Boolean);
+    if (!list.length) return;
+    out.push("", `## ${title}`);
+    if (raw) out.push('"""', ...list, '"""');
+    else list.forEach(s => out.push(`- ${s}`));
+  });
+  const fmt = [];
+  if (!t.standalone) {
+  if (state.opts.length !== "おまかせ") fmt.push(`長さ:${state.opts.length}`);
+  if (state.opts.format !== "おまかせ") fmt.push(`形式:${state.opts.format}でまとめる`);
+  if (state.opts.tone === "システムプロンプトに準拠") fmt.push("口調:システムプロンプト(カスタム指示)の設定に従う");
+  else if (state.opts.tone !== "おまかせ") fmt.push(`口調:${state.opts.tone}で答える`);
+  HABITS.forEach(h => { if (state.habits[h.id]) fmt.push(h.text); });
+  }
+  if (fmt.length){ out.push("", "## 返事のしかた"); fmt.forEach(s => out.push(`- ${s}`)); }
+  return out.join("\n");
+}
+
+function update(){
+  if (!manual) $("out").value = build();
+  $("editNote").hidden = !manual;
+  $("count").textContent = `${$("out").value.length}文字`;
+  $("status").textContent = "";
+}
+
+$("copyBtn").addEventListener("click", () => {
+  const text = $("out").value;
+  const fallback = () => {
+    $("out").focus(); $("out").select();
+    $("status").textContent = "選択したので Ctrl+C でコピーしてね";
+  };
+  try {
+    navigator.clipboard.writeText(text).then(() => { $("status").textContent = "コピーしました"; }, fallback);
+  } catch(e) { fallback(); }
+});
+let manual = false;
+$("out").addEventListener("input", () => {
+  manual = true; $("editNote").hidden = false;
+  $("count").textContent = `${$("out").value.length}文字`;
+});
+$("resyncBtn").addEventListener("click", () => { manual = false; update(); });
+$("exampleBtn").addEventListener("click", () => {
+  const t = tplById(state.tpl); manual = false; state.values[t.id] = exampleValues(t); save(); renderFields(); update();
+  $("status").textContent = "例を入れました";
+});
+$("clearBtn").addEventListener("click", () => {
+  const t = tplById(state.tpl), o = {};
+  t.fields.forEach(f => o[f.id] = f.type === "select" ? f.options[0] : "");
+  manual = false; state.values[t.id] = o; save(); renderFields(); update();
+  $("status").textContent = "空にしました";
+});
+
+$("fbCopyBtn").addEventListener("click", () => {
+  const text = "【プロンプト組み立て帳の感想】\n" +
+    [...document.querySelectorAll("#fbList li")].map((li, i) => `${i + 1}. ${li.textContent}\n→ `).join("\n");
+  const fail = () => {
+    const r = document.createRange(); r.selectNodeContents($("fbList"));
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    $("fbStatus").textContent = "選択したので Ctrl+C でコピーしてね";
+  };
+  try {
+    navigator.clipboard.writeText(text).then(() => { $("fbStatus").textContent = "コピーしました。答えを書いて送ってね"; }, fail);
+  } catch(e) { fail(); }
+});
+
+const ENGINES = {
+  google: { home:"https://www.google.com/", url:q => "https://www.google.com/search?q=" + encodeURIComponent(q) },
+  dict: { home:"https://www.weblio.jp/", url:q => "https://www.weblio.jp/content/" + encodeURIComponent(q) },
+  thesaurus: { home:"https://thesaurus.weblio.jp/", url:q => "https://thesaurus.weblio.jp/content/" + encodeURIComponent(q) }
+};
+function updateSearchLink(){
+  const q = $("lk-q").value.trim(), e = ENGINES[$("lk-engine").value] || ENGINES.google;
+  $("lk-search").href = q ? e.url(q) : e.home;
+}
+$("lk-q").addEventListener("input", updateSearchLink);
+$("lk-engine").addEventListener("change", updateSearchLink);
+$("lk-q").addEventListener("keydown", ev => {
+  if (ev.key === "Enter" && !ev.isComposing && $("lk-q").value.trim()) { ev.preventDefault(); updateSearchLink(); $("lk-search").click(); }
+});
+
+// GitHubのリポジトリURL(例: "https://github.com/ユーザー名/brief")。入れると感想ボタンが表示されます
+const REPO_URL = "https://github.com/makura-115/brief";
+if (REPO_URL) { $("issueLink").href = REPO_URL.replace(/\/$/, "") + "/issues/new"; $("issueLink").hidden = false; }
+
+renderTabs(); renderFields(); renderOpts(); update();
+</script>
+</body>
+</html>
