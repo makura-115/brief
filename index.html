@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0F0E0C">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="description" content="伝えたい言葉を、AIに伝わるプロンプトに。穴埋めで組み立てるツール">
 <title>Brief</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -361,6 +364,39 @@ const TEMPLATES = [
           "それぞれに、魅力と実現するときの難しさを一言ずつ書く"]]
       ]})
   },
+  { id:"image", name:"画像生成", desc:"描きたい画像を日本語で伝えて、画像生成AI用のプロンプトに変換してもらう",
+    fields:[
+      {id:"subject", label:"描きたいもの(主役)", type:"text", ex:"制服を着た女の子が1人"},
+      {id:"look", label:"見た目の特徴(1行に1つ)", type:"textarea", hint:"髪型、目の色、服装、表情など", ex:"黒髪のロングヘア\n赤いマフラー\n少し微笑んでいる"},
+      {id:"action", label:"ポーズ・していること", type:"text", ex:"駅のホームで電車を待っている"},
+      {id:"scene", label:"場所・背景", type:"text", ex:"雪が降る夕方の小さな駅"},
+      {id:"mood", label:"光・雰囲気", type:"text", ex:"街灯のやわらかい光、少しさみしげ"},
+      {id:"comp", label:"構図", type:"select", options:["おまかせ","全身","上半身","顔のアップ","引きの風景","見上げる構図","見下ろす構図","横顔","後ろ姿"], ex:"上半身"},
+      {id:"fmt", label:"プロンプトの形式", type:"select", options:["タグ形式(アニメ系の画像生成AI向け)","英語の文章(ChatGPT・Gemini・Midjourneyなど向け)"], ex:"タグ形式(アニメ系の画像生成AI向け)"},
+      {id:"neg", label:"ネガティブプロンプト", type:"select", options:["付ける","付けない"], hint:"画像に入れたくない要素(崩れた手、低画質など)のリスト", ex:"付ける"}
+    ],
+    build:v => {
+      const tag = !v.fmt || v.fmt.startsWith("タグ");
+      return {
+        lead:"次の内容を、画像生成AI用のプロンプトに変換してください。",
+        sections:[
+          ["描きたい画像", [
+            `主役:${or(v.subject,"(描きたいもの)")}`,
+            ...lines(v.look).map(s=>`見た目:${s}`),
+            v.action ? `していること:${v.action.trim()}` : null,
+            v.scene ? `場所・背景:${v.scene.trim()}` : null,
+            v.mood ? `光・雰囲気:${v.mood.trim()}` : null,
+            v.comp && v.comp!=="おまかせ" ? `構図:${v.comp}` : null]],
+          ["出力のルール", [
+            tag ? "英語のDanbooru風タグで、カンマ区切りで書く" : "英語の自然な文章で、1段落にまとめる",
+            tag ? "人数→見た目→服装→表情→ポーズ→構図→背景→光の順に並べる" : "主役、背景、光、構図、画の質感がわかるように書く",
+            tag ? "実際に使われているタグだけを使い、使ったタグの日本語訳を表で添える" : "日本語訳も添える",
+            v.neg==="付けない" ? null : "最後に、画像に入れたくない要素をネガティブプロンプトとして別に書く",
+            "作家名や作品名など、特定の画風を真似る指定は入れない",
+            "プロンプトはそのままコピーできるよう、コードブロックで書く"]]
+        ]};
+    }
+  },
   { id:"system", name:"システムプロンプト", standalone:true, desc:"Claudeの個人設定やGrokのカスタム指示などに貼る、AIの基本設定を作る",
     fields:[
       {id:"role", label:"AIにしてほしい役割", type:"text", ex:"調べものと学習を手伝うアシスタント"},
@@ -555,6 +591,16 @@ const REPO_URL = "https://github.com/makura-115/brief";
 if (REPO_URL) { $("issueLink").href = REPO_URL.replace(/\/$/, "") + "/issues/new"; $("issueLink").hidden = false; }
 
 renderTabs(); renderFields(); renderOpts(); update();
+/* ホーム画面に追加して使うための準備(HTTPSで公開したときだけ動く) */
+try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) {}
+/* デスクトップアプリ(Tauri)のときは、外部リンクを普段のブラウザで開く */
+if (window.__TAURI__ && window.__TAURI__.opener) {
+  document.addEventListener("click", e => {
+    const a = e.target.closest && e.target.closest('a[target="_blank"]');
+    if (!a || !/^https:\/\//.test(a.href)) return;
+    e.preventDefault(); window.__TAURI__.opener.openUrl(a.href).catch(() => {});
+  });
+}
 </script>
 </body>
 </html>

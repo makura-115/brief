@@ -1,0 +1,16 @@
+{
+  "name": "Brief - Prompt Atelier",
+  "short_name": "Brief",
+  "description": "伝えたい言葉を、AIに伝わるプロンプトに。穴埋めで組み立てるツール",
+  "lang": "ja",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#0F0E0C",
+  "theme_color": "#0F0E0C",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
