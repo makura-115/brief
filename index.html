@@ -39,6 +39,7 @@
 body{margin:0}
 img{max-width:100%}
 [hidden]{display:none!important}
+.ver{text-align:center;color:var(--muted);font-family:var(--font-latin);font-style:italic;font-size:1rem;letter-spacing:.06em;margin:8px 0 0}
 body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.85;
   -webkit-font-smoothing:antialiased}
 .wrap{max-width:1180px;margin:0 auto;padding-block:56px 88px;
@@ -173,6 +174,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
       <div class="edit-note" id="editNote" hidden><span>手で編集中のため、左の入力は反映されません</span><button class="btn" id="resyncBtn" type="button">入力欄の内容に戻す</button></div>
       <div class="actions">
         <button class="btn primary" id="copyBtn" type="button">コピー</button>
+        <button class="btn" id="saveFileBtn" type="button" hidden>ファイルに保存</button>
         <button class="btn" id="exampleBtn" type="button">例を入れる</button>
         <button class="btn" id="clearBtn" type="button">空にする</button>
         <span id="status" aria-live="polite"></span>
@@ -205,55 +207,74 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
       <span id="fbStatus" aria-live="polite"></span>
     </div>
   </section>
+  <footer class="ver" id="ver"></footer>
 </div>
 
 <script>
 const lines = t => (t || "").split("\n").map(s => s.trim()).filter(Boolean);
 const or = (v, ph) => (v && v.trim()) ? v.trim() : ph;
 
+/* バージョン:更新したらここと src-tauri/tauri.conf.json の "version" を同じ数字にする */
+const APP_VERSION = "0.2.2";
+
+const KINDS = ["最新の情報・事実", "仕組み・理由", "比べて選びたい"];
+const kindOf = v => KINDS.includes(v.kind) ? v.kind : KINDS[0];
+
 const TEMPLATES = [
-  { id:"search", name:"調べてほしい", desc:"最新の情報や事実を、出典つきで集めてもらう",
+  { id:"search", name:"調べてほしい", desc:"最新の情報・仕組み・比較など、知りたいことを調べてまとめてもらう",
     fields:[
-      {id:"topic", label:"調べたいこと", type:"text", ex:"VRAM 12GBのPCで快適に動くローカルLLM"},
-      {id:"purpose", label:"何に使う？(具体的な内容)", type:"text", hint:"目的がわかると、答えの的がしぼれる", ex:"日本語のチャットと画像の質問に使うモデルを選びたい"},
-      {id:"period", label:"情報の新しさ", type:"select", options:["指定しない","1か月以内","3か月以内","半年以内","1年以内"], ex:"半年以内"},
-      {id:"focus", label:"特に知りたい点(1行に1つ)", type:"textarea", ex:"必要なVRAMの目安\n日本語の得意・不得意\nLM Studioで動くか"}
+      {id:"kind", label:"何を知りたい？", type:"select", options:KINDS, ex:KINDS[0], rerender:true, hint:"選ぶと、下の入力欄とAIへの頼み方が切り替わる"},
+      {id:"topic", label:"調べたいこと", type:"text", ex:"スマホの格安SIM"},
+      {id:"purpose", label:"何に使う？(具体的な内容)", type:"text", hint:"目的がわかると、答えの的がしぼれる", ex:"今のスマホ代を安くしたい", when:v => kindOf(v) !== KINDS[1]},
+      {id:"period", label:"情報の新しさ", type:"select", options:["指定しない","1か月以内","3か月以内","半年以内","1年以内"], ex:"半年以内", when:v => kindOf(v) === KINDS[0]},
+      {id:"focus", label:"特に知りたい点(1行に1つ)", type:"textarea", ex:"月額料金の目安\n通信速度の違い\n乗り換えの手順", when:v => kindOf(v) === KINDS[0]},
+      {id:"level", label:"いまの知識レベル", type:"select", options:["初心者","少し知っている","かなり詳しい"], ex:"少し知っている", when:v => kindOf(v) === KINDS[1]},
+      {id:"known", label:"すでに知っていること", type:"textarea", hint:"書いておくと、わかっている部分の説明を省いてくれる", ex:"大手の携帯会社より安いことは知っている", when:v => kindOf(v) === KINDS[1]},
+      {id:"analogy", label:"たとえに使ってほしい分野", type:"text", ex:"身近な買い物(スーパーのプライベートブランドなど)", when:v => kindOf(v) === KINDS[1]},
+      {id:"options", label:"候補(わかれば、1行に1つ)", type:"textarea", hint:"空欄なら候補から探してもらう", ex:"", when:v => kindOf(v) === KINDS[2]},
+      {id:"criteria", label:"重視すること(大事な順に1行ずつ)", type:"textarea", ex:"月額料金が安い\n昼の通信速度が安定している\n今のスマホがそのまま使える", when:v => kindOf(v) === KINDS[2]}
     ],
-    build:v => ({
-      lead:`${or(v.topic,"(調べたいこと)")}について調べて、まとめてください。`,
-      sections:[
-        ["背景", v.purpose ? [`目的:${v.purpose.trim()}`] : []],
-        ["特に知りたい点", lines(v.focus)],
-        ["条件", [
-          v.period && v.period!=="指定しない" ? `${v.period}の情報を優先し、それより古い情報は「古い情報」と明記する` : null,
-          "公式サイトや一次情報を優先する",
-          "各情報に出典(サイト名・URL・日付)を付ける",
-          "確認できないことは推測で埋めず「不明」と書く"]]
-      ]})
-  },
-  { id:"explain", name:"仕組みを知りたい", desc:"技術や用語を、自分のレベルに合わせて説明してもらう",
-    fields:[
-      {id:"topic", label:"知りたいこと", type:"text", ex:"LLMの量子化(4bitや8bit)"},
-      {id:"level", label:"いまの知識レベル", type:"select", options:["初心者","少し知っている","かなり詳しい"], ex:"少し知っている"},
-      {id:"known", label:"すでに知っていること", type:"textarea", hint:"書いておくと、わかっている部分の説明を省いてくれる", ex:"VRAMが足りないとモデルが動かないことは知っている"},
-      {id:"analogy", label:"たとえに使ってほしい分野", type:"text", ex:"カメラ(画質とファイルサイズの関係)"}
-    ],
-    build:v => ({
-      lead:`${or(v.topic,"(知りたいこと)")}の仕組みを説明してください。`,
-      sections:[
-        ["背景", [v.level ? `私の知識レベル:${v.level}` : null, ...lines(v.known).map(s=>`すでに知っていること:${s}`)]],
-        ["条件", [
-          "何のための技術か(どんな問題を解決するか)から説明する",
-          "専門用語は最初に出たときに短く説明する",
-          v.analogy ? `${v.analogy.trim()}にたとえて説明する` : null,
-          "最後に、実際に使われている例を1つ挙げる"]]
-      ]})
+    build:v => {
+      const k = kindOf(v), topic = or(v.topic, "(調べたいこと)");
+      if (k === KINDS[1]) return {
+        lead:`${topic}の仕組みを説明してください。`,
+        sections:[
+          ["背景", [v.level ? `私の知識レベル:${v.level}` : null, ...lines(v.known).map(s => `すでに知っていること:${s}`)]],
+          ["条件", [
+            "何のための技術か(どんな問題を解決するか)から説明する",
+            "専門用語は最初に出たときに短く説明する",
+            v.analogy ? `${v.analogy.trim()}にたとえて説明する` : null,
+            "最後に、実際に使われている例を1つ挙げる"]]
+        ]};
+      if (k === KINDS[2]) return {
+        lead:`${topic}を比べて、選ぶのを手伝ってください。`,
+        sections:[
+          ["背景", v.purpose ? [`使い方:${v.purpose.trim()}`] : []],
+          ["候補", lines(v.options).length ? lines(v.options) : ["決まっていないので、条件に合うものを3つほど挙げてほしい"]],
+          ["重視すること(大事な順)", lines(v.criteria)],
+          ["条件", [
+            "候補を同じ項目で比べて、表にまとめる",
+            "最後におすすめを1つ選び、理由と弱点を書く",
+            "価格や仕様は最新の情報を確認し、出典を付ける。確認できないものはそう書く"]]
+        ]};
+      return {
+        lead:`${topic}について調べて、まとめてください。`,
+        sections:[
+          ["背景", v.purpose ? [`目的:${v.purpose.trim()}`] : []],
+          ["特に知りたい点", lines(v.focus)],
+          ["条件", [
+            v.period && v.period !== "指定しない" ? `${v.period}の情報を優先し、それより古い情報は「古い情報」と明記する` : null,
+            "公式サイトや一次情報を優先する",
+            "各情報に出典(サイト名・URL・日付)を付ける",
+            "確認できないことは推測で埋めず「不明」と書く"]]
+        ]};
+    }
   },
   { id:"write", name:"文章を書いてほしい", desc:"メールやメッセージ、投稿文などを下書きしてもらう",
     fields:[
-      {id:"kind", label:"書きたいもの", type:"text", ex:"先生へのお礼のメール"},
-      {id:"reader", label:"読む相手", type:"text", ex:"高校の担任の先生"},
-      {id:"content", label:"入れたい内容(1行に1つ)", type:"textarea", ex:"面接の練習に付き合ってもらったお礼\n本番は落ち着いて話せたこと\n結果が出たら報告すること"},
+      {id:"kind", label:"書きたいもの", type:"text", ex:"お礼のメッセージ"},
+      {id:"reader", label:"読む相手", type:"text", ex:"相談に乗ってくれた先輩"},
+      {id:"content", label:"入れたい内容(1行に1つ)", type:"textarea", ex:"相談に乗ってもらったお礼\nアドバイスのおかげでうまくいったこと\n今度ごはんに誘いたいこと"},
       {id:"style", label:"文章の文体", type:"select", options:["おまかせ","丁寧(敬語)","ややカジュアル","フランク"], ex:"丁寧(敬語)"}
     ],
     build:v => ({
@@ -269,10 +290,10 @@ const TEMPLATES = [
   },
   { id:"code", name:"コード・コマンド解決", desc:"作業の自動化やエラーの解決に使うコード・コマンドを書いてもらう",
     fields:[
-      {id:"goal", label:"やりたいこと", type:"text", ex:"フォルダ内の写真を撮影日ごとのフォルダに振り分けたい"},
-      {id:"env", label:"環境", type:"text", hint:"OS、言語、ソフトとバージョンなど", ex:"Windows 11 / PowerShell 7"},
-      {id:"current", label:"今の状況・出ているエラー", type:"textarea", ex:"今は手作業で移動していて時間がかかる"},
-      {id:"rules", label:"守ってほしいこと(1行に1つ)", type:"textarea", ex:"元のファイルは消さずにコピーする\n管理者権限なしで動くようにする"}
+      {id:"goal", label:"やりたいこと", type:"text", ex:"ダウンロードフォルダのファイルを、種類ごとのフォルダに整理したい"},
+      {id:"env", label:"環境", type:"text", hint:"OS、言語、ソフトとバージョンなど", ex:"Windows 11 / PowerShell"},
+      {id:"current", label:"今の状況・出ているエラー", type:"textarea", ex:"ファイルが多すぎて、探すのに時間がかかる"},
+      {id:"rules", label:"守ってほしいこと(1行に1つ)", type:"textarea", ex:"ファイルは消さずに移動だけする\n管理者権限なしで動くようにする"}
     ],
     build:v => ({
       lead:`${or(v.goal,"(やりたいこと)")}。そのためのコード(コマンド)を書いてください。`,
@@ -287,10 +308,10 @@ const TEMPLATES = [
   },
   { id:"app", name:"アプリ・サイト制作", desc:"作りたいアプリやWebサイトを、設計から一緒に作ってもらう",
     fields:[
-      {id:"what", label:"作りたいもの(具体的な内容)", type:"text", ex:"撮った写真の撮影データ(F値やシャッター速度)を一覧で見られるWebアプリ"},
-      {id:"users", label:"誰が使う？", type:"text", ex:"自分(写真の勉強用)"},
+      {id:"what", label:"作りたいもの(具体的な内容)", type:"text", ex:"毎日の支出をかんたんに記録できる家計簿のWebアプリ"},
+      {id:"users", label:"誰が使う？", type:"text", ex:"自分(一人暮らしのお金の管理用)"},
       {id:"platform", label:"動かす場所", type:"select", options:["おまかせ","Webブラウザ","Webサイト(紹介ページなど)","ブラウザ拡張機能","Windows","macOS","Linux","iOS","Android","iPadOS","watchOS","Wear OS"], ex:"Webブラウザ"},
-      {id:"features", label:"欲しい機能(大事な順に1行ずつ)", type:"textarea", ex:"写真をドラッグして読み込む\n撮影データを表で表示する\nレンズごとに絞り込む"},
+      {id:"features", label:"欲しい機能(大事な順に1行ずつ)", type:"textarea", ex:"金額とカテゴリーを入力する\n月ごとの合計をグラフで見る\nスマホでも使いやすい"},
       {id:"look", label:"見た目のイメージ", type:"text", ex:"白を基調にしたシンプルなデザイン"},
       {id:"skill", label:"プログラミング経験", type:"select", options:["初めて","少しある","ある程度書ける","結構ある"], ex:"少しある"},
       {id:"steps", label:"進め方", type:"select", options:["設計を提案してもらってから作る","1機能ずつ段階的に作る","いきなり完成形を作る"], ex:"設計を提案してもらってから作る"}
@@ -313,28 +334,9 @@ const TEMPLATES = [
           v.skill==="初めて" ? "プログラミング初心者にもわかるように説明する" : null]]
       ]})
   },
-  { id:"compare", name:"比較して選びたい", desc:"候補を同じ基準で比べて、選ぶ手助けをしてもらう",
-    fields:[
-      {id:"what", label:"選びたいもの", type:"text", ex:"動画編集用のモニター"},
-      {id:"use", label:"使い方", type:"text", ex:"動画編集とゲーム"},
-      {id:"options", label:"候補(わかれば、1行に1つ)", type:"textarea", hint:"空欄なら候補から探してもらう", ex:""},
-      {id:"criteria", label:"重視すること(大事な順に1行ずつ)", type:"textarea", ex:"色の正確さ(DCI-P3の広さ)\nリフレッシュレート144Hz以上\n予算8万円以内"}
-    ],
-    build:v => ({
-      lead:`${or(v.what,"(選びたいもの)")}を選ぶのを手伝ってください。`,
-      sections:[
-        ["背景", v.use ? [`使い方:${v.use.trim()}`] : []],
-        ["候補", lines(v.options).length ? lines(v.options) : ["決まっていないので、条件に合うものを3つほど挙げてほしい"]],
-        ["重視すること(大事な順)", lines(v.criteria)],
-        ["条件", [
-          "候補を同じ項目で比べる",
-          "最後におすすめを1つ選び、理由と弱点を書く",
-          "価格や仕様は最新の情報を確認し、確認できないものはそう書く"]]
-      ]})
-  },
   { id:"summary", name:"要約してほしい", desc:"長い文章から、自分に必要な点を抜き出してもらう",
     fields:[
-      {id:"text", label:"要約する文章", type:"textarea", tall:true, ex:"文化祭の準備について連絡します。各クラスは今週金曜日までに、展示の計画書を生徒会に提出してください。提出が遅れたクラスは、教室の割り当てが後回しになります。また、電気機器を使うクラスは、別紙の使用申請書も一緒に出してください。準備期間中の下校時刻は18時30分です。"},
+      {id:"text", label:"要約する内容", type:"textarea", tall:true, ex:"文化祭の準備について連絡します。各クラスは今週金曜日までに、展示の計画書を生徒会に提出してください。提出が遅れたクラスは、教室の割り当てが後回しになります。また、電気機器を使うクラスは、別紙の使用申請書も一緒に出してください。準備期間中の下校時刻は18時30分です。"},
       {id:"purpose", label:"何のために読む？", type:"text", ex:"自分のクラスがやるべきことを把握したい"}
     ],
     build:v => ({
@@ -349,10 +351,10 @@ const TEMPLATES = [
   },
   { id:"idea", name:"アイデアがほしい", desc:"企画やネタの候補を、方向性を変えていくつも出してもらう",
     fields:[
-      {id:"theme", label:"テーマ", type:"text", ex:"鉄道をテーマにした1分のショート映像"},
+      {id:"theme", label:"テーマ", type:"text", ex:"文化祭のクラスの出し物"},
       {id:"count", label:"いくつ欲しい？", type:"select", options:["3","5","10"], ex:"5"},
-      {id:"mood", label:"目指す雰囲気", type:"text", ex:"静かでシネマティック"},
-      {id:"limits", label:"条件・制約(1行に1つ)", type:"textarea", ex:"スマホと小型ジンバルだけで撮れる\n一人で撮影できる"}
+      {id:"mood", label:"目指す雰囲気", type:"text", ex:"お客さんも参加できて盛り上がる"},
+      {id:"limits", label:"条件・制約(1行に1つ)", type:"textarea", ex:"予算は3万円以内\n教室1つでできる"}
     ],
     build:v => ({
       lead:`${or(v.theme,"(テーマ)")}のアイデアを${v.count || "5"}個出してください。`,
@@ -366,11 +368,11 @@ const TEMPLATES = [
   },
   { id:"image", name:"画像生成", desc:"描きたい画像を日本語で伝えて、画像生成AI用のプロンプトに変換してもらう",
     fields:[
-      {id:"subject", label:"描きたいもの(主役)", type:"text", ex:"制服を着た女の子が1人"},
-      {id:"look", label:"見た目の特徴(1行に1つ)", type:"textarea", hint:"髪型、目の色、服装、表情など", ex:"黒髪のロングヘア\n赤いマフラー\n少し微笑んでいる"},
-      {id:"action", label:"ポーズ・していること", type:"text", ex:"駅のホームで電車を待っている"},
-      {id:"scene", label:"場所・背景", type:"text", ex:"雪が降る夕方の小さな駅"},
-      {id:"mood", label:"光・雰囲気", type:"text", ex:"街灯のやわらかい光、少しさみしげ"},
+      {id:"subject", label:"描きたいもの(主役)", type:"text", ex:"女の子が1人"},
+      {id:"look", label:"見た目の特徴(1行に1つ)", type:"textarea", hint:"髪型、目の色、服装、表情など", ex:"茶色のショートヘア\nベージュのカーディガン\n穏やかに微笑んでいる"},
+      {id:"action", label:"ポーズ・していること", type:"text", ex:"ベンチに座って本を読んでいる"},
+      {id:"scene", label:"場所・背景", type:"text", ex:"紅葉した木が並ぶ秋の公園"},
+      {id:"mood", label:"光・雰囲気", type:"text", ex:"やわらかい午後の日差し、のんびりした雰囲気"},
       {id:"comp", label:"構図", type:"select", options:["おまかせ","全身","上半身","顔のアップ","引きの風景","見上げる構図","見下ろす構図","横顔","後ろ姿"], ex:"上半身"},
       {id:"fmt", label:"プロンプトの形式", type:"select", options:["タグ形式(アニメ系の画像生成AI向け)","英語の文章(ChatGPT・Gemini・Midjourneyなど向け)"], ex:"タグ形式(アニメ系の画像生成AI向け)"},
       {id:"neg", label:"ネガティブプロンプト", type:"select", options:["付ける","付けない"], hint:"画像に入れたくない要素(崩れた手、低画質など)のリスト", ex:"付ける"}
@@ -402,8 +404,8 @@ const TEMPLATES = [
       {id:"role", label:"AIにしてほしい役割", type:"text", ex:"調べものと学習を手伝うアシスタント"},
       {id:"about", label:"自分について(1行に1つ)", type:"textarea", hint:"立場、得意な分野、苦手な分野など", ex:"高校生\n得意な科目は英語、苦手な科目は数学\nパソコンは初心者"},
       {id:"uses", label:"主な使い道(1行に1つ)", type:"textarea", ex:"調べもの\n勉強でわからないところの質問\nレポートや作文の手直し"},
-      {id:"tone", label:"口調", type:"select", options:["フランク","丁寧語","おまかせ"], ex:"フランク"},
-      {id:"rules", label:"守ってほしいルール(大事な順に1行ずつ)", type:"textarea", tall:true, ex:"最初に結論を書き、そのあとに理由を書く\n重要な点は5行以内にまとめる\n専門用語は最初に出たときに短く説明する\nわからないことは推測せず、わからないと言う\n問題点や別の選択肢があれば指摘する"},
+      {id:"tone", label:"口調", type:"select", options:["フランク","丁寧語","おまかせ"], ex:"丁寧語"},
+      {id:"rules", label:"守ってほしいルール(大事な順に1行ずつ)", type:"textarea", tall:true, ex:"最初に結論を書き、そのあとに理由を書く\n専門用語は最初に出たときに短く説明する\nわからないことは推測せず、わからないと言う\n問題点や別の選択肢があれば指摘する"},
       {id:"avoid", label:"やめてほしいこと(1行に1つ)", type:"textarea", ex:"大げさなほめ言葉\n毎回の返事の最後に質問を付けること"}
     ],
     build:v => ({
@@ -468,6 +470,7 @@ function renderFields(){
   $("commonNote").hidden = !t.standalone;
   box.innerHTML = "";
   t.fields.forEach(f => {
+    if (f.when && !f.when(v)) return;
     const wrap = document.createElement("div"); wrap.className = "field";
     const id = `f-${t.id}-${f.id}`;
     const lab = document.createElement("label"); lab.htmlFor = id; lab.textContent = f.label; wrap.appendChild(lab);
@@ -480,7 +483,7 @@ function renderFields(){
     } else { el = document.createElement("input"); el.type = "text"; }
     el.id = id; el.value = v[f.id] ?? "";
     if (f.type === "select" && !el.value) el.selectedIndex = 0;
-    el.addEventListener("input", () => { v[f.id] = el.value; save(); update(); });
+    el.addEventListener("input", () => { v[f.id] = el.value; save(); if (f.rerender) renderFields(); update(); });
     wrap.appendChild(el);
     if (f.hint){ const h = document.createElement("p"); h.className = "hint"; h.textContent = f.hint; wrap.appendChild(h); }
     box.appendChild(wrap);
@@ -591,6 +594,7 @@ const REPO_URL = "https://github.com/makura-115/brief";
 if (REPO_URL) { $("issueLink").href = REPO_URL.replace(/\/$/, "") + "/issues/new"; $("issueLink").hidden = false; }
 
 renderTabs(); renderFields(); renderOpts(); update();
+$("ver").textContent = `Brief ver.${APP_VERSION}`;
 /* ホーム画面に追加して使うための準備(HTTPSで公開したときだけ動く) */
 try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) {}
 /* デスクトップアプリ(Tauri)のときは、外部リンクを普段のブラウザで開く */
@@ -599,6 +603,18 @@ if (window.__TAURI__ && window.__TAURI__.opener) {
     const a = e.target.closest && e.target.closest('a[target="_blank"]');
     if (!a || !/^https:\/\//.test(a.href)) return;
     e.preventDefault(); window.__TAURI__.opener.openUrl(a.href).catch(() => {});
+  });
+}
+/* デスクトップアプリ(Tauri)だけの機能:ファイルに保存 */
+if (window.__TAURI__ && window.__TAURI__.core) {
+  const sb = $("saveFileBtn"); sb.hidden = false;
+  sb.addEventListener("click", async () => {
+    const t = tplById(state.tpl), d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+    try {
+      const p = await window.__TAURI__.core.invoke("save_prompt", {text:$("out").value, name:`${t.name}_${stamp}.md`});
+      $("status").textContent = p ? `保存しました:${p}` : "保存をやめました";
+    } catch (e) { $("status").textContent = `保存できませんでした:${e}`; }
   });
 }
 </script>
